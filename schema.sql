@@ -1,9 +1,6 @@
-CREATE TABLE IF NOT EXISTS messages (
+CREATE TABLE IF NOT EXISTS guestbook_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  room TEXT NOT NULL,
-  t TEXT NOT NULL,
-  time TEXT NOT NULL,
-  ts INTEGER NOT NULL,
-  UNIQUE (room, ts, t)
+  nickname TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
-CREATE INDEX IF NOT EXISTS messages_room_id ON messages (room, id);
