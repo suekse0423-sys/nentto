@@ -1,3 +1,5 @@
+const ADMIN_PW = "1234"; // 원하는 비밀번호로 꼭 바꿔줘!
+
 const BRIDGE_SCRIPT = `
 <script>
 (function () {
@@ -12,12 +14,31 @@ const BRIDGE_SCRIPT = `
     }) || null;
   }
 
+  async function deleteEntry(id) {
+    const pw = prompt("삭제 비밀번호를 입력하세요:");
+    if (!pw) return;
+    try {
+      const res = await fetch("/api/guestbook?id=" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: { "x-admin-pw": pw },
+      });
+      if (res.status === 401) {
+        alert("비밀번호가 틀렸어요!");
+        return;
+      }
+      if (res.ok) {
+        pullFromD1();
+      } else {
+        alert("삭제에 실패했어요.");
+      }
+    } catch (_) {}
+  }
+
   function renderRemoteEntries(entries) {
     if (!Array.isArray(entries)) return;
     const box = findGuestbookBox();
     const existing = document.querySelector("[data-d1-guestbook-list='1']");
 
-    // 로그인 화면 등 TALK! TALK! 박스가 없으면 아예 숨김(생성 안 함)
     if (!box) {
       if (existing) existing.remove();
       return;
@@ -44,13 +65,28 @@ const BRIDGE_SCRIPT = `
     }
     entries.forEach((row) => {
       const rowEl = document.createElement("div");
-      rowEl.style.cssText = "padding:3px 2px;border-bottom:1px solid #eee;word-break:break-word;";
+      rowEl.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 2px;border-bottom:1px solid #eee;word-break:break-word;";
+
+      const textWrap = document.createElement("div");
       const nick = document.createElement("strong");
       nick.textContent = row.nickname || "방문자";
       const msg = document.createElement("span");
       msg.textContent = ": " + (row.message || "");
-      rowEl.appendChild(nick);
-      rowEl.appendChild(msg);
+      textWrap.appendChild(nick);
+      textWrap.appendChild(msg);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "×";
+      delBtn.title = "삭제";
+      delBtn.style.cssText = "border:0;background:transparent;color:#999;cursor:pointer;font-size:12px;padding:0 4px;flex-shrink:0;";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteEntry(row.id);
+      });
+
+      rowEl.appendChild(textWrap);
+      rowEl.appendChild(delBtn);
       listEl.appendChild(rowEl);
     });
   }
@@ -58,95 +94,4 @@ const BRIDGE_SCRIPT = `
   async function pullFromD1() {
     try {
       const res = await fetch("/api/guestbook", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.entries)) {
-        renderRemoteEntries(data.entries);
-      }
-    } catch (_) {}
-  }
-
-  async function sendToD1(rawText) {
-    const text = String(rawText || "").trim();
-    if (!text) return;
-    let nickname = "방문자";
-    let message = text;
-    if (text.includes(":")) {
-      const parts = text.split(":");
-      const first = parts[0].trim();
-      const rest = parts.slice(1).join(":").trim();
-      if (first && rest) {
-        nickname = first.slice(0, 20);
-        message = rest.slice(0, 300);
-      }
-    }
-    try {
-      await fetch("/api/guestbook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nickname, message }),
-      });
-      setTimeout(pullFromD1, 200);
-    } catch (_) {}
-  }
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.shiftKey) return;
-    const target = e.target;
-    if (!target) return;
-    const isInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
-    if (!isInput) return;
-    // 로그인 화면(TALK! TALK! 박스 없음)에서 아이디/비번 치고 엔터 친 건 저장 안 함
-    if (!findGuestbookBox()) return;
-    const val = (target.value !== undefined ? target.value : target.innerText || "").trim();
-    if (!val) return;
-    sendToD1(val);
-  }, true);
-
-  window.addEventListener("DOMContentLoaded", () => {
-    pullFromD1();
-    setInterval(pullFromD1, 5000);
-  });
-})();
-</script>
-`;
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-
-    if (url.pathname === "/api/guestbook") {
-      if (request.method === "GET") {
-        const { results } = await env.DB.prepare(
-          "SELECT id, nickname, message, created_at FROM guestbook_entries ORDER BY id DESC LIMIT 100"
-        ).all();
-
-        return Response.json({ entries: results });
-      }
-
-      if (request.method === "POST") {
-        const body = await request.json().catch(() => null);
-        const nickname = String(body?.nickname || "").trim().slice(0, 20);
-        const message = String(body?.message || "").trim().slice(0, 300);
-
-        if (!nickname || !message) {
-          return Response.json(
-            { error: "닉네임과 방명록 내용을 모두 입력해 주세요." },
-            { status: 400 }
-          );
-        }
-
-        const inserted = await env.DB.prepare(
-          "INSERT INTO guestbook_entries (nickname, message, created_at) VALUES (?, ?, datetime('now', '+9 hours')) RETURNING id, nickname, message, created_at"
-        )
-          .bind(nickname, message)
-          .first();
-
-        return Response.json({ entry: inserted }, { status: 201 });
-      }
-    }
-
-    if (env.ASSETS) {
-      const assetRes = await env.ASSETS.fetch(request);
-      const contentType = assetRes.headers.get("content-type") || "";
-      if (contentType.includes
+      if (!
