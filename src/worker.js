@@ -94,4 +94,127 @@ const BRIDGE_SCRIPT = `
   async function pullFromD1() {
     try {
       const res = await fetch("/api/guestbook", { cache: "no-store" });
-      if (!
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.entries)) {
+        renderRemoteEntries(data.entries);
+      }
+    } catch (_) {}
+  }
+
+  async function sendToD1(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return;
+    let nickname = "방문자";
+    let message = text;
+    if (text.includes(":")) {
+      const parts = text.split(":");
+      const first = parts[0].trim();
+      const rest = parts.slice(1).join(":").trim();
+      if (first && rest) {
+        nickname = first.slice(0, 20);
+        message = rest.slice(0, 300);
+      }
+    }
+    try {
+      await fetch("/api/guestbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nickname, message }),
+      });
+      setTimeout(pullFromD1, 200);
+    } catch (_) {}
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    const target = e.target;
+    if (!target) return;
+    const isInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+    if (!isInput) return;
+    if (!findGuestbookBox()) return;
+    const val = (target.value !== undefined ? target.value : target.innerText || "").trim();
+    if (!val) return;
+    sendToD1(val);
+  }, true);
+
+  window.addEventListener("DOMContentLoaded", () => {
+    pullFromD1();
+    setInterval(pullFromD1, 5000);
+  });
+})();
+</script>
+`;
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/guestbook") {
+      if (request.method === "GET") {
+        const { results } = await env.DB.prepare(
+          "SELECT id, nickname, message, created_at FROM guestbook_entries ORDER BY id DESC LIMIT 100"
+        ).all();
+
+        return Response.json({ entries: results });
+      }
+
+      if (request.method === "POST") {
+        const body = await request.json().catch(() => null);
+        const nickname = String(body?.nickname || "").trim().slice(0, 20);
+        const message = String(body?.message || "").trim().slice(0, 300);
+
+        if (!nickname || !message) {
+          return Response.json(
+            { error: "닉네임과 방명록 내용을 모두 입력해 주세요." },
+            { status: 400 }
+          );
+        }
+
+        const inserted = await env.DB.prepare(
+          "INSERT INTO guestbook_entries (nickname, message, created_at) VALUES (?, ?, datetime('now', '+9 hours')) RETURNING id, nickname, message, created_at"
+        )
+          .bind(nickname, message)
+          .first();
+
+        return Response.json({ entry: inserted }, { status: 201 });
+      }
+
+      if (request.method === "DELETE") {
+        const pw = request.headers.get("x-admin-pw") || "";
+        if (pw !== ADMIN_PW) {
+          return Response.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        const id = Number(url.searchParams.get("id"));
+        if (!id) {
+          return Response.json({ error: "Invalid id" }, { status: 400 });
+        }
+        await env.DB.prepare("DELETE FROM guestbook_entries WHERE id = ?")
+          .bind(id)
+          .run();
+        return Response.json({ ok: true });
+      }
+    }
+
+    if (env.ASSETS) {
+      const assetRes = await env.ASSETS.fetch(request);
+      const contentType = assetRes.headers.get("content-type") || "";
+      if (contentType.includes("text/html")) {
+        const html = await assetRes.text();
+        const injected = html.includes("</body>")
+          ? html.replace("</body>", `${BRIDGE_SCRIPT}</body>`)
+          : html + BRIDGE_SCRIPT;
+        const headers = new Headers(assetRes.headers);
+        headers.set("cache-control", "no-store");
+        return new Response(injected, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers,
+        });
+      }
+      return assetRes;
+    }
+
+    return new Response("Not Found", { status: 404 });
+  },
+};
