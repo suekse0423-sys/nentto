@@ -6,18 +6,26 @@ const BRIDGE_SCRIPT = `
 
   function findGuestbookBox() {
     const all = Array.from(document.querySelectorAll("div, section, article, table, td"));
-    const header = all.find((el) => {
+    return all.find((el) => {
       const t = (el.textContent || "").replace(/\\s+/g, " ").trim();
       return t.includes("TALK! TALK!") && t.includes("쓰기") && el.children.length > 0 && t.length < 1500;
-    });
-    return header || document.body;
+    }) || null;
   }
 
   function renderRemoteEntries(entries) {
     if (!Array.isArray(entries)) return;
     const box = findGuestbookBox();
-    let listEl = box.querySelector("[data-d1-guestbook-list='1']");
-    if (!listEl) {
+    const existing = document.querySelector("[data-d1-guestbook-list='1']");
+
+    // 로그인 화면 등 TALK! TALK! 박스가 없으면 아예 숨김(생성 안 함)
+    if (!box) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    let listEl = existing;
+    if (!listEl || !box.contains(listEl)) {
+      if (listEl) listEl.remove();
       listEl = document.createElement("div");
       listEl.dataset.d1GuestbookList = "1";
       listEl.style.cssText = "margin-top:6px;padding:6px;background:rgba(255,255,255,0.92);border-top:1px dashed #999;font-size:12px;max-height:150px;overflow-y:auto;color:#222;";
@@ -28,6 +36,7 @@ const BRIDGE_SCRIPT = `
         box.appendChild(listEl);
       }
     }
+
     listEl.innerHTML = "";
     if (entries.length === 0) {
       listEl.textContent = "아직 등록된 공용 방명록이 없어요.";
@@ -81,13 +90,14 @@ const BRIDGE_SCRIPT = `
     } catch (_) {}
   }
 
-  // 입력칸에서 Enter 키 누르는 순간 직접 잡아서 D1에 저장
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.shiftKey) return;
     const target = e.target;
     if (!target) return;
     const isInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
     if (!isInput) return;
+    // 로그인 화면(TALK! TALK! 박스 없음)에서 아이디/비번 치고 엔터 친 건 저장 안 함
+    if (!findGuestbookBox()) return;
     const val = (target.value !== undefined ? target.value : target.innerText || "").trim();
     if (!val) return;
     sendToD1(val);
