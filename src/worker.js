@@ -137,7 +137,7 @@ export default {
         }
 
         const inserted = await env.DB.prepare(
-          "INSERT INTO guestbook_entries (nickname, message) VALUES (?, ?) RETURNING id, nickname, message, created_at"
+          "INSERT INTO guestbook_entries (nickname, message, created_at) VALUES (?, ?, datetime('now', '+9 hours')) RETURNING id, nickname, message, created_at"
         )
           .bind(nickname, message)
           .first();
@@ -149,22 +149,4 @@ export default {
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
       const contentType = assetRes.headers.get("content-type") || "";
-      if (contentType.includes("text/html")) {
-        const html = await assetRes.text();
-        const injected = html.includes("</body>")
-          ? html.replace("</body>", `${BRIDGE_SCRIPT}</body>`)
-          : html + BRIDGE_SCRIPT;
-        const headers = new Headers(assetRes.headers);
-        headers.set("cache-control", "no-store");
-        return new Response(injected, {
-          status: assetRes.status,
-          statusText: assetRes.statusText,
-          headers,
-        });
-      }
-      return assetRes;
-    }
-
-    return new Response("Not Found", { status: 404 });
-  },
-};
+      if (contentType.includes
