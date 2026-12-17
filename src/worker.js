@@ -4,9 +4,6 @@ const BRIDGE_SCRIPT = `
   if (window.__NENTTO_D1_BRIDGE__) return;
   window.__NENTTO_D1_BRIDGE__ = true;
 
-  let suppressSync = false;
-  let lastSeenSig = "";
-
   function findGuestbookBox() {
     const all = Array.from(document.querySelectorAll("div, section, article, table, td"));
     const header = all.find((el) => {
@@ -16,40 +13,14 @@ const BRIDGE_SCRIPT = `
     return header || document.body;
   }
 
-  function extractEntries() {
-    const box = findGuestbookBox();
-    const items = [];
-    const candidates = box.querySelectorAll("li, tr, p, div");
-    for (const el of candidates) {
-      if (el.children.length > 3) continue;
-      const raw = (el.innerText || "").trim();
-      if (!raw || raw.length > 320) continue;
-      if (raw.includes("TALK! TALK!") || raw.includes("쓰기 버튼을 눌러 방명록을 작성해보세요")) continue;
-      if (raw === "쓰기" || raw === "✎ 쓰기") continue;
-      const lines = raw.split("\\n").map((s) => s.trim()).filter(Boolean);
-      if (lines.length >= 2) {
-        items.push({ nickname: lines[0].slice(0, 20), message: lines.slice(1).join(" ").slice(0, 300) });
-      } else if (lines.length === 1 && lines[0].length >= 2) {
-        items.push({ nickname: "방문자", message: lines[0].slice(0, 300) });
-      }
-    }
-    const seen = new Set();
-    return items.filter((it) => {
-      const k = it.nickname + "||" + it.message;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  }
-
   function renderRemoteEntries(entries) {
-    if (!Array.isArray(entries) || entries.length === 0) return;
+    if (!Array.isArray(entries)) return;
     const box = findGuestbookBox();
     let listEl = box.querySelector("[data-d1-guestbook-list='1']");
     if (!listEl) {
       listEl = document.createElement("div");
       listEl.dataset.d1GuestbookList = "1";
-      listEl.style.cssText = "margin-top:6px;padding:6px;background:rgba(255,255,255,0.85);border-top:1px dashed #999;font-size:12px;max-height:140px;overflow-y:auto;";
+      listEl.style.cssText = "margin-top:6px;padding:6px;background:rgba(255,255,255,0.92);border-top:1px dashed #999;font-size:12px;max-height:150px;overflow-y:auto;color:#222;";
       const input = box.querySelector("input, textarea");
       if (input && input.parentElement) {
         input.parentElement.insertAdjacentElement("afterend", listEl);
@@ -58,6 +29,10 @@ const BRIDGE_SCRIPT = `
       }
     }
     listEl.innerHTML = "";
+    if (entries.length === 0) {
+      listEl.textContent = "아직 등록된 공용 방명록이 없어요.";
+      return;
+    }
     entries.forEach((row) => {
       const rowEl = document.createElement("div");
       rowEl.style.cssText = "padding:3px 2px;border-bottom:1px solid #eee;word-break:break-word;";
@@ -77,39 +52,50 @@ const BRIDGE_SCRIPT = `
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.entries)) {
-        suppressSync = true;
         renderRemoteEntries(data.entries);
-        lastSeenSig = JSON.stringify(data.entries.map((e) => e.nickname + "||" + e.message));
-        setTimeout(() => { suppressSync = false; }, 300);
       }
     } catch (_) {}
   }
 
-  async function pushNewEntries() {
-    if (suppressSync) return;
-    const current = extractEntries();
-    const sig = JSON.stringify(current.map((e) => e.nickname + "||" + e.message));
-    if (!current.length || sig === lastSeenSig) return;
-    lastSeenSig = sig;
-    const latest = current[0];
+  async function sendToD1(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return;
+    let nickname = "방문자";
+    let message = text;
+    if (text.includes(":")) {
+      const parts = text.split(":");
+      const first = parts[0].trim();
+      const rest = parts.slice(1).join(":").trim();
+      if (first && rest) {
+        nickname = first.slice(0, 20);
+        message = rest.slice(0, 300);
+      }
+    }
     try {
       await fetch("/api/guestbook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nickname: latest.nickname, message: latest.message }),
+        body: JSON.stringify({ nickname, message }),
       });
-      await pullFromD1();
+      setTimeout(pullFromD1, 200);
     } catch (_) {}
   }
 
+  // 입력칸에서 Enter 키 누르는 순간 직접 잡아서 D1에 저장
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    const target = e.target;
+    if (!target) return;
+    const isInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+    if (!isInput) return;
+    const val = (target.value !== undefined ? target.value : target.innerText || "").trim();
+    if (!val) return;
+    sendToD1(val);
+  }, true);
+
   window.addEventListener("DOMContentLoaded", () => {
     pullFromD1();
-    const observer = new MutationObserver(() => {
-      clearTimeout(window.__NENTTO_PUSH_TIMER__);
-      window.__NENTTO_PUSH_TIMER__ = setTimeout(pushNewEntries, 250);
-    });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    setInterval(pullFromD1, 8000);
+    setInterval(pullFromD1, 5000);
   });
 })();
 </script>
