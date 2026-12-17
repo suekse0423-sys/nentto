@@ -54,4 +54,15 @@ const BRIDGE_SCRIPT = [
   "      if (el.dataset.d1DelDecorated === '1') return;",
   "      if (el.querySelector('input, textarea, button, select')) return;",
   "      const txt = (el.textContent || '').trim();",
-  "
+  "      if (!txt || txt.length > 180) return;",
+  "      if (txt.includes('TALK! TALK!') || txt === '쓰기') return;",
+  "      const hasDirectText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);",
+  "      const hasInlineChild = el.children.length > 0 && el.children.length <= 4;",
+  "      if (!hasDirectText && !hasInlineChild) return;",
+  "      el.dataset.d1DelDecorated = '1';",
+  "      el.style.display = 'flex';",
+  "      el.style.justifyContent = 'space-between';",
+  "      el.style.alignItems = 'center';",
+  "      el.style.gap = '6px';",
+  "      el.appendChild(makeDeleteButton(() => {",
+  "        const pw = prompt('삭제 비밀번호를 입력하세요:');
